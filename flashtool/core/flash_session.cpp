@@ -332,12 +332,7 @@ void FlashSession::onMqttMessage(const QString& topic, const QByteArray& payload
     }
 
     if (topic.endsWith(QLatin1String("status/report")) && typ == QLatin1String("status")) {
-        const PrinterStatus was = m_printerStatus;
-        m_printerStatus = st == QLatin1String("free") ? PrinterStatus::Free : PrinterStatus::Busy;
-        if (was != m_printerStatus)
-            emit log(QStringLiteral("Printer status: %1").arg(st));
-        if (m_state == State::Testing && m_aceGraceDone)
-            finishTest(true, {});
+        setPrinterStatus(st);
         return;
     }
 
@@ -346,6 +341,10 @@ void FlashSession::onMqttMessage(const QString& topic, const QByteArray& payload
             const QString name = dat[QStringLiteral("printerName")].toString();
             const QString ver  = dat[QStringLiteral("version")].toString();
             if (!name.isEmpty()) emit log(QStringLiteral("  Printer name : %1").arg(name));
+            // The printer sends status/report only on changes; info/report has the
+            // current state too ("free" when idle).
+            const QString state = dat[QStringLiteral("state")].toString();
+            if (!state.isEmpty()) setPrinterStatus(state);
             if (!ver.isEmpty()) {
                 m_printerFw = ver;
                 emit log(QStringLiteral("  Printer FW   : %1").arg(ver));
@@ -415,6 +414,16 @@ void FlashSession::onMqttError(const QString& msg)
         finishFlash(false, why);
     } else
         emit log(QStringLiteral("MQTT error: ") + msg);
+}
+
+void FlashSession::setPrinterStatus(const QString& state)
+{
+    const PrinterStatus was = m_printerStatus;
+    m_printerStatus = state == QLatin1String("free") ? PrinterStatus::Free : PrinterStatus::Busy;
+    if (was != m_printerStatus)
+        emit log(QStringLiteral("  Printer status: %1").arg(state));
+    if (m_state == State::Testing && m_aceGraceDone)
+        finishTest(true, {});
 }
 
 void FlashSession::finishTest(bool ok, const QString& error)

@@ -122,6 +122,7 @@ private:
     void onMqttConnected();
     void onMqttMessage(const QString& topic, const QByteArray& payload);
     void onMqttError(const QString& msg);
+    void setPrinterStatus(const QString& state);   // from status/report or info/report
     void finishTest(bool ok, const QString& error);
     void finishFlash(bool ok, const QString& error);
 
