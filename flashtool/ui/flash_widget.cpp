@@ -223,7 +223,12 @@ void FlashWidget::onMqttMessage(const QString& topic, const QByteArray& payload)
             auto    temp  = dat[QStringLiteral("temp")].toObject();
             if (!name.isEmpty())  log(QStringLiteral("  Printer      : %1").arg(name));
             if (!ver.isEmpty())   log(QStringLiteral("  FW Version   : %1").arg(ver));
-            if (!state.isEmpty()) log(QStringLiteral("  Status       : %1").arg(state));
+            if (!state.isEmpty()) {
+                log(QStringLiteral("  Status       : %1").arg(state));
+                // status/report only comes on changes; this is the current state.
+                m_printerFree = (state == QStringLiteral("free"));
+                updateFlashButton();
+            }
             int hotbed  = temp[QStringLiteral("curr_hotbed_temp")].toInt();
             int nozzle  = temp[QStringLiteral("curr_nozzle_temp")].toInt();
             log(QStringLiteral("  Temp         : Bed %1 C / Nozzle %2 C").arg(hotbed).arg(nozzle));
