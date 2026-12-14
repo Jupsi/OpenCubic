@@ -114,7 +114,7 @@ void FlashWidget::resetToIdle(const QString& reason)
     m_http.stop();
     setState(State::Idle);
     m_gotAceInfo      = false;
-    m_printerFree     = false;   // until status/report says "free"
+    m_printerFree     = false;   // until status/report or info/report says "free"
     log(QStringLiteral("RESET: ") + reason);
     emit statusUpdate(QStringLiteral("Disconnected - Test Connection required"));
 }
@@ -129,7 +129,7 @@ void FlashWidget::startTest(const PrinterCredentials& creds)
     m_mqtt.disconnectFromBroker();
     m_testTimer.stop();
     m_gotAceInfo      = false;
-    m_printerFree     = false;   // until status/report says "free"
+    m_printerFree     = false;   // until status/report or info/report says "free"
     m_aceCount        = 0;
     m_aceModelIds.clear();
     updateAceIdSpinner();
