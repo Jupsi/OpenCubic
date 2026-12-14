@@ -158,14 +158,14 @@ static QString firewallRuleHint(const QString& printerIp, quint16 httpPort,
         "  macOS firewall: System Settings > Network > Firewall > Options, allow incoming\n"
         "  connections for %1, or:\n"
         "    sudo /usr/libexec/ApplicationFirewall/socketfilterfw --add \"%1\" --unblockapp \"%1\"\n"
-        "  (port %2 from %3 for any other firewall app). See docs/linux-cli.md#firewall.")
+        "  (port %2 from %3 for any other firewall app). See docs/linux-macos.md#firewall.")
         .arg(QCoreApplication::applicationFilePath(), port, printerIp);
 #else
     hint += QStringLiteral(
         "  ufw:       sudo ufw allow from %1 to any port %2 proto tcp\n"
         "  firewalld: sudo firewall-cmd --add-rich-rule='rule family=\"ipv4\" source "
         "address=\"%1\" port port=\"%2\" protocol=\"tcp\" accept'\n"
-        "See docs/linux-cli.md#firewall.").arg(printerIp, port);
+        "See docs/linux-macos.md#firewall.").arg(printerIp, port);
 #endif
     return hint;
 }

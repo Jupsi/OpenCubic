@@ -1,4 +1,4 @@
-# aceflash — Linux CLI flash tool
+# Linux and macOS — aceflash CLI and AceFlashTool GUI
 
 `aceflash` is a headless command-line build of the ACE Flash Tool. It uses the same core
 (discovery, MQTT, packaging, OTA) and the same safety checks as the Windows GUI, and runs on
