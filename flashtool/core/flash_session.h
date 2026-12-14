@@ -48,10 +48,14 @@ QString firmwareMismatch(PrinterStack stack, FlashTarget target, int aceId,
 
 QString aceModelName(int modelId);
 
+// Printer state from status/report. Unknown until the printer has sent one.
+enum class PrinterStatus { Unknown, Free, Busy };
+
 // Every guard that must pass before an ACE OTA is started. Empty string = allowed.
-// Covers: ACE image type, known printer stack, ACE present, printer idle, generation match.
+// Covers: ACE image type, known printer stack, ACE present, printer reported idle,
+// generation match.
 QString flashPrecheck(PrinterStack stack, FlashTarget target, int aceId,
-                      const QVector<AceUnit>& units, bool printerFree);
+                      const QVector<AceUnit>& units, PrinterStatus status);
 
 // True if an MQTT message is an OTA progress report for the running flash:
 // the exact ACE report topic, or the printer-level ota/report (not reportVersion).
@@ -98,7 +102,7 @@ public:
     const PrinterCredentials& credentials() const { return m_creds; }
     const QVector<AceUnit>&   aceUnits()    const { return m_units; }
     QHash<int, int>           aceModelIds() const;
-    bool                      printerFree() const { return m_printerFree; }
+    PrinterStatus             printerStatus() const { return m_printerStatus; }
     QString                   printerFwVersion() const { return m_printerFw; }
     // True once the printer reported the ACE write phase ("updating") in this flash.
     // False after a failure means the ACE firmware was not touched.
@@ -134,7 +138,8 @@ private:
     PrinterCredentials m_creds;
     QVector<AceUnit>   m_units;
     bool               m_gotAceInfo  = false;
-    bool               m_printerFree = true;
+    bool               m_aceGraceDone = false;   // info/report grace after the ACE info ended
+    PrinterStatus      m_printerStatus = PrinterStatus::Unknown;
     QString            m_printerFw;
     QString            m_reportTopic;
     QString            m_ip;   // user-supplied printer IP (known reachable)
