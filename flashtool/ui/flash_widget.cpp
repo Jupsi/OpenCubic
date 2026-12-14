@@ -114,7 +114,7 @@ void FlashWidget::resetToIdle(const QString& reason)
     m_http.stop();
     setState(State::Idle);
     m_gotAceInfo      = false;
-    m_printerFree     = true;
+    m_printerFree     = false;   // until status/report or info/report says "free"
     log(QStringLiteral("RESET: ") + reason);
     emit statusUpdate(QStringLiteral("Disconnected - Test Connection required"));
 }
@@ -129,7 +129,7 @@ void FlashWidget::startTest(const PrinterCredentials& creds)
     m_mqtt.disconnectFromBroker();
     m_testTimer.stop();
     m_gotAceInfo      = false;
-    m_printerFree     = true;
+    m_printerFree     = false;   // until status/report or info/report says "free"
     m_aceCount        = 0;
     m_aceModelIds.clear();
     updateAceIdSpinner();
@@ -202,15 +202,16 @@ void FlashWidget::onMqttMessage(const QString& topic, const QByteArray& payload)
         return;
     }
 
-    // Printer status (busy/free)
-    if (topic.endsWith(QStringLiteral("status/report")) && typ == QStringLiteral("status")) {
+    // Printer state (free/busy): status/report on changes, info/report on query
+    const aceflash::PrinterStatus status = aceflash::printerStatusFrom(topic, obj);
+    if (status != aceflash::PrinterStatus::Unknown) {
         bool wasFree = m_printerFree;
-        m_printerFree = (st == QStringLiteral("free"));
+        m_printerFree = (status == aceflash::PrinterStatus::Free);
         if (wasFree != m_printerFree)
-            log(QStringLiteral("[Status] %1").arg(m_printerFree ? "free" : st));
+            log(QStringLiteral("[Status] %1").arg(m_printerFree ? "free" : "busy"));
         updateFlashButton();
-        return;
     }
+    if (topic.endsWith(QStringLiteral("status/report"))) return;
 
     // ── Test phase responses ──────────────────────────────────────────────────
     if (m_state == State::Testing) {

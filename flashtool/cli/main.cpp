@@ -37,6 +37,16 @@ QTextStream& err() { static QTextStream s(stderr); return s; }
 volatile std::sig_atomic_t g_interrupted = 0;
 extern "C" void onSignal(int) { g_interrupted = 1; }
 
+const char* statusText(aceflash::PrinterStatus s)
+{
+    switch (s) {
+    case aceflash::PrinterStatus::Free: return "idle";
+    case aceflash::PrinterStatus::Busy: return "BUSY";
+    case aceflash::PrinterStatus::Unknown: break;
+    }
+    return "status not reported";
+}
+
 QString stamp() { return QDateTime::currentDateTime().toString(QStringLiteral("hh:mm:ss  ")); }
 
 bool confirm(const QString& question)
@@ -194,7 +204,7 @@ int main(int argc, char* argv[])
             return;
         }
         out() << stamp() << "Test OK  (" << session.credentials().modelName << ", "
-              << (session.printerFree() ? "idle" : "BUSY") << ")\n" << Qt::flush;
+              << statusText(session.printerStatus()) << ")\n" << Qt::flush;
 
         if (cmd == QLatin1String("test")) {
             session.disconnectFromPrinter();
@@ -205,7 +215,7 @@ int main(int argc, char* argv[])
         // Run every guard now so the user is never asked about a flash that would be refused
         const QString blocked = aceflash::flashPrecheck(
             session.credentials().stack(), fw.target, aceId, session.aceUnits(),
-            session.printerFree());
+            session.printerStatus());
         if (!blocked.isEmpty()) {
             err() << stamp() << "ERR " << blocked << "\n" << Qt::flush;
             session.disconnectFromPrinter();

@@ -201,24 +201,26 @@ private slots:
         QTest::addColumn<int>("aceId");
         QTest::addColumn<int>("units");      // number of reported ACE units (ids 0..n-1)
         QTest::addColumn<int>("hubModel");   // model of ACE0..n, 0 = not reported
-        QTest::addColumn<bool>("free");
+        QTest::addColumn<int>("status");
         QTest::addColumn<bool>("blocked");
         const int K = int(PrinterStack::KlipperGo), A = int(PrinterStack::Avata), U = int(PrinterStack::Unknown);
+        const int F = int(aceflash::PrinterStatus::Free), B = int(aceflash::PrinterStatus::Busy), N = int(aceflash::PrinterStatus::Unknown);
         const int G1 = int(FlashTarget::AceGen1), G2 = int(FlashTarget::AceGen2), SW = int(FlashTarget::PrinterApp);
-        QTest::newRow("ok klipper gen1")      << K << G1 << 0 << 1 << 40001 << true  << false;
-        QTest::newRow("ok avata gen2 ace1")   << A << G2 << 1 << 2 << 40002 << true  << false;
-        QTest::newRow("unknown stack")        << U << G2 << 0 << 1 << 40002 << true  << true;
-        QTest::newRow("no ace connected")     << K << G1 << 0 << 0 << 0     << true  << true;
-        QTest::newRow("ace id out of range")  << K << G2 << 1 << 1 << 40002 << true  << true;
-        QTest::newRow("printer busy")         << K << G1 << 0 << 1 << 40001 << false << true;
-        QTest::newRow("not an ace image")     << K << SW << 0 << 1 << 40001 << true  << true;
-        QTest::newRow("gen mismatch")         << K << G1 << 0 << 1 << 40002 << true  << true;
+        QTest::newRow("ok klipper gen1")      << K << G1 << 0 << 1 << 40001 << F << false;
+        QTest::newRow("ok avata gen2 ace1")   << A << G2 << 1 << 2 << 40002 << F << false;
+        QTest::newRow("unknown stack")        << U << G2 << 0 << 1 << 40002 << F << true;
+        QTest::newRow("no ace connected")     << K << G1 << 0 << 0 << 0     << F << true;
+        QTest::newRow("ace id out of range")  << K << G2 << 1 << 1 << 40002 << F << true;
+        QTest::newRow("printer busy")         << K << G1 << 0 << 1 << 40001 << B << true;
+        QTest::newRow("not an ace image")     << K << SW << 0 << 1 << 40001 << F << true;
+        QTest::newRow("gen mismatch")         << K << G1 << 0 << 1 << 40002 << F << true;
+        QTest::newRow("status not reported")  << K << G1 << 0 << 1 << 40001 << N << true;
     }
 
     void precheck()
     {
         QFETCH(int, stack); QFETCH(int, target); QFETCH(int, aceId);
-        QFETCH(int, units); QFETCH(int, hubModel); QFETCH(bool, free); QFETCH(bool, blocked);
+        QFETCH(int, units); QFETCH(int, hubModel); QFETCH(int, status); QFETCH(bool, blocked);
         QVector<aceflash::AceUnit> list;
         for (int i = 0; i < units; ++i) {
             aceflash::AceUnit u;
@@ -227,11 +229,40 @@ private slots:
             list.append(u);
         }
         const QString reason = aceflash::flashPrecheck(
-            PrinterStack(stack), FlashTarget(target), aceId, list, free);
+            PrinterStack(stack), FlashTarget(target), aceId, list, aceflash::PrinterStatus(status));
         QCOMPARE(!reason.isEmpty(), blocked);
     }
 
     // ── OTA report routing ──────────────────────────────────────────────────
+
+    // ── Printer state from MQTT ─────────────────────────────────────────────
+
+    void printerStatusFrom_data()
+    {
+        QTest::addColumn<QString>("topic");
+        QTest::addColumn<QByteArray>("payload");
+        QTest::addColumn<int>("status");
+        const QString base = "anycubic/anycubicCloud/v1/printer/public/20025/D/";
+        const int F = int(aceflash::PrinterStatus::Free), B = int(aceflash::PrinterStatus::Busy), N = int(aceflash::PrinterStatus::Unknown);
+        // status/report: sent only when the state changes
+        QTest::newRow("status free")      << base + "status/report" << QByteArray(R"({"type":"status","state":"free"})") << F;
+        QTest::newRow("status busy")      << base + "status/report" << QByteArray(R"({"type":"status","state":"busy"})") << B;
+        QTest::newRow("status, no state") << base + "status/report" << QByteArray(R"({"type":"status"})") << N;
+        // info/report: the reply to the info query, carries the current state
+        QTest::newRow("info free")        << base + "info/report"   << QByteArray(R"({"type":"info","action":"report","state":"done","data":{"state":"free"}})") << F;
+        QTest::newRow("info printing")    << base + "info/report"   << QByteArray(R"({"type":"info","action":"report","state":"done","data":{"state":"printing"}})") << B;
+        QTest::newRow("info, no state")   << base + "info/report"   << QByteArray(R"({"type":"info","action":"report","state":"done","data":{}})") << N;
+        // other topics say nothing about the printer state
+        QTest::newRow("lastWill offline") << base + "lastWill/report" << QByteArray(R"({"type":"lastWill","state":"offline"})") << N;
+        QTest::newRow("ace report")       << base + "multiColorBox/report" << QByteArray(R"({"type":"multiColorBox","state":"done","data":{"state":"free"}})") << N;
+    }
+
+    void printerStatusFrom()
+    {
+        QFETCH(QString, topic); QFETCH(QByteArray, payload); QFETCH(int, status);
+        const QJsonObject msg = QJsonDocument::fromJson(payload).object();
+        QCOMPARE(int(aceflash::printerStatusFrom(topic, msg)), status);
+    }
 
     void otaTopicAccepted()
     {
@@ -254,6 +285,10 @@ private slots:
 #ifdef Q_OS_WIN
         QVERIFY(h.contains("New-NetFirewallRule"));
         QVERIFY(h.contains("-LocalPort 8765 -RemoteAddress 192.168.1.50"));
+        QVERIFY(!h.contains("ufw"));
+#elif defined(Q_OS_MACOS)
+        QVERIFY(h.contains("socketfilterfw --add"));
+        QVERIFY(h.contains(QCoreApplication::applicationFilePath()));
         QVERIFY(!h.contains("ufw"));
 #else
         QVERIFY(h.contains("sudo ufw allow from 192.168.1.50 to any port 8765 proto tcp"));

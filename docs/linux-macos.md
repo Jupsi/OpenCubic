@@ -1,4 +1,4 @@
-# aceflash — Linux CLI flash tool
+# Linux and macOS — aceflash CLI and AceFlashTool GUI
 
 `aceflash` is a headless command-line build of the ACE Flash Tool. It uses the same core
 (discovery, MQTT, packaging, OTA) and the same safety checks as the Windows GUI, and runs on
@@ -198,6 +198,15 @@ Private networks. Or add the rule up front in an administrator PowerShell:
 ```powershell
 New-NetFirewallRule -DisplayName "AceFlash 8765" -Direction Inbound -Protocol TCP -LocalPort 8765 -RemoteAddress 192.168.1.50 -Action Allow
 ```
+
+macOS: the built-in firewall allows programs, not ports. It asks once on the first flash; allow
+it. Or allow it up front (`aceflash` path from the `.app`, or the terminal-built binary):
+
+```bash
+sudo /usr/libexec/ApplicationFirewall/socketfilterfw --add /Applications/AceFlashTool.app/Contents/MacOS/aceflash --unblockapp /Applications/AceFlashTool.app/Contents/MacOS/aceflash
+```
+
+Other firewall apps (Little Snitch, LuLu): allow inbound TCP on the `--http-port` from the printer IP.
 
 **No sudo, but Docker access?** Ports published by Docker bypass ufw. Run aceflash from the
 compose service with its port published (`--service-ports`) and the host's LAN address passed in;

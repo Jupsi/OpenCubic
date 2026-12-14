@@ -72,7 +72,7 @@ private:
     // Test state
     State   m_state       = State::Idle;
     bool    m_gotAceInfo  = false;
-    bool    m_printerFree = true;
+    bool    m_printerFree = false;
     int     m_aceCount    = 0;
     QHash<int, int> m_aceModelIds;   // ACE id -> model_id (40001/40002), if reported by the printer
     QTimer  m_testTimer;

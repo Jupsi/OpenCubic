@@ -6,6 +6,7 @@
 #include <QDateTime>
 #include <QUuid>
 #include <QFile>
+#include <QCoreApplication>
 
 namespace aceflash {
 
@@ -94,7 +95,7 @@ QString firmwareMismatch(PrinterStack stack, FlashTarget target, int aceId,
 }
 
 QString flashPrecheck(PrinterStack stack, FlashTarget target, int aceId,
-                      const QVector<AceUnit>& units, bool printerFree)
+                      const QVector<AceUnit>& units, PrinterStatus status)
 {
     if (target != FlashTarget::AceGen1 && target != FlashTarget::AceGen2)
         return QStringLiteral("Not an ACE image. File name must be ACE_V<ver>_<date>.bin "
@@ -113,7 +114,10 @@ QString flashPrecheck(PrinterStack stack, FlashTarget target, int aceId,
     if (!present)
         return QStringLiteral("ACE%1 is not connected (printer reports %2 unit(s)).")
             .arg(aceId).arg(units.size());
-    if (!printerFree)
+    if (status == PrinterStatus::Unknown)
+        return QStringLiteral("Printer has not reported its status - flashing needs it to "
+                              "report idle. Run the test again.");
+    if (status == PrinterStatus::Busy)
         return QStringLiteral("Printer is busy - wait until it is idle.");
 
     const QString mismatch = firmwareMismatch(stack, target, aceId, models);
@@ -121,6 +125,18 @@ QString flashPrecheck(PrinterStack stack, FlashTarget target, int aceId,
         return QStringLiteral("Firmware / printer mismatch - blocked to prevent soft-brick: ")
                + mismatch;
     return {};
+}
+
+PrinterStatus printerStatusFrom(const QString& topic, const QJsonObject& msg)
+{
+    QString state;
+    if (topic.endsWith(QLatin1String("/status/report"))
+            && msg[QStringLiteral("type")].toString() == QLatin1String("status"))
+        state = msg[QStringLiteral("state")].toString();
+    else if (topic.endsWith(QLatin1String("/info/report")))
+        state = msg[QStringLiteral("data")].toObject()[QStringLiteral("state")].toString();
+    if (state.isEmpty()) return PrinterStatus::Unknown;
+    return state == QLatin1String("free") ? PrinterStatus::Free : PrinterStatus::Busy;
 }
 
 bool isOtaReportFor(const QString& topic, const QString& reportTopic,
@@ -149,12 +165,19 @@ static QString firewallRuleHint(const QString& printerIp, quint16 httpPort,
         "-Protocol TCP -LocalPort %2 -RemoteAddress %1 -Action Allow\n"
         "  or accept the Windows Firewall prompt for this program (Private networks).")
         .arg(printerIp, port);
+#elif defined(Q_OS_MACOS)
+    hint += QStringLiteral(
+        "  macOS firewall: System Settings > Network > Firewall > Options, allow incoming\n"
+        "  connections for %1, or:\n"
+        "    sudo /usr/libexec/ApplicationFirewall/socketfilterfw --add \"%1\" --unblockapp \"%1\"\n"
+        "  (port %2 from %3 for any other firewall app). See docs/linux-macos.md#firewall.")
+        .arg(QCoreApplication::applicationFilePath(), port, printerIp);
 #else
     hint += QStringLiteral(
         "  ufw:       sudo ufw allow from %1 to any port %2 proto tcp\n"
         "  firewalld: sudo firewall-cmd --add-rich-rule='rule family=\"ipv4\" source "
         "address=\"%1\" port port=\"%2\" protocol=\"tcp\" accept'\n"
-        "See docs/linux-cli.md#firewall.").arg(printerIp, port);
+        "See docs/linux-macos.md#firewall.").arg(printerIp, port);
 #endif
     return hint;
 }
@@ -220,7 +243,10 @@ FlashSession::FlashSession(SessionOptions opts, QObject* parent)
     });
 
     connect(&m_timer, &QTimer::timeout, this, [this]() {
-        if (m_state == State::Discovering || m_state == State::Testing)
+        // ACE info arrived but no status/report: the test passes, flashPrecheck refuses.
+        if (m_state == State::Testing && m_aceGraceDone)
+            finishTest(true, {});
+        else if (m_state == State::Discovering || m_state == State::Testing)
             finishTest(false, QStringLiteral("Timeout - no response from printer"));
         else if (m_state == State::Flashing)
             finishFlash(false, QStringLiteral("Timeout - no OTA result from printer"));
@@ -251,8 +277,9 @@ void FlashSession::startTest(const QString& ip)
 {
     m_mqtt.disconnectFromBroker();
     m_units.clear();
-    m_gotAceInfo  = false;
-    m_printerFree = true;
+    m_gotAceInfo    = false;
+    m_aceGraceDone  = false;
+    m_printerStatus = PrinterStatus::Unknown;
     m_printerFw.clear();
     m_ip    = ip;
     m_state = State::Discovering;
@@ -316,13 +343,9 @@ void FlashSession::onMqttMessage(const QString& topic, const QByteArray& payload
         return;
     }
 
-    if (topic.endsWith(QLatin1String("status/report")) && typ == QLatin1String("status")) {
-        const bool wasFree = m_printerFree;
-        m_printerFree = (st == QLatin1String("free"));
-        if (wasFree != m_printerFree)
-            emit log(QStringLiteral("Printer status: %1").arg(st));
-        return;
-    }
+    const PrinterStatus status = printerStatusFrom(topic, obj);
+    if (status != PrinterStatus::Unknown) setPrinterStatus(status);
+    if (topic.endsWith(QLatin1String("status/report"))) return;
 
     if (m_state == State::Testing) {
         if (topic.endsWith(QLatin1String("/info/report"))) {
@@ -352,9 +375,13 @@ void FlashSession::onMqttMessage(const QString& topic, const QByteArray& payload
                         .arg(s.index).arg(s.type, s.sku.isEmpty() ? QStringLiteral("-") : s.sku)
                         .arg(s.percent));
             }
-            // Short grace period so info/report can arrive too
+            // Short grace period so info/report can arrive too; then wait for
+            // status/report (or the test timeout) unless it already came.
             QTimer::singleShot(800, this, [this]() {
-                if (m_state == State::Testing) finishTest(true, {});
+                if (m_state != State::Testing) return;
+                m_aceGraceDone = true;
+                if (m_printerStatus != PrinterStatus::Unknown) finishTest(true, {});
+                else emit log(QStringLiteral("  Waiting for the printer status ..."));
             });
         }
         return;
@@ -396,6 +423,18 @@ void FlashSession::onMqttError(const QString& msg)
         emit log(QStringLiteral("MQTT error: ") + msg);
 }
 
+void FlashSession::setPrinterStatus(PrinterStatus status)
+{
+    const PrinterStatus was = m_printerStatus;
+    m_printerStatus = status;
+    if (was != m_printerStatus)
+        emit log(QStringLiteral("  Printer status: %1")
+                     .arg(status == PrinterStatus::Free ? QStringLiteral("idle")
+                                                        : QStringLiteral("busy")));
+    if (m_state == State::Testing && m_aceGraceDone)
+        finishTest(true, {});
+}
+
 void FlashSession::finishTest(bool ok, const QString& error)
 {
     if (m_state != State::Discovering && m_state != State::Testing) return;
@@ -416,7 +455,7 @@ bool FlashSession::startFlash(const FirmwareFile& fw, int aceId, QString* error)
     if (m_state != State::Ready)
         return fail(QStringLiteral("Connection test has not completed."));
     const QString blocked =
-        flashPrecheck(m_creds.stack(), fw.target, aceId, m_units, m_printerFree);
+        flashPrecheck(m_creds.stack(), fw.target, aceId, m_units, m_printerStatus);
     if (!blocked.isEmpty())
         return fail(blocked);
 
