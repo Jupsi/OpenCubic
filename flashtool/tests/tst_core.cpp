@@ -235,6 +235,35 @@ private slots:
 
     // ── OTA report routing ──────────────────────────────────────────────────
 
+    // ── Printer state from MQTT ─────────────────────────────────────────────
+
+    void printerStatusFrom_data()
+    {
+        QTest::addColumn<QString>("topic");
+        QTest::addColumn<QByteArray>("payload");
+        QTest::addColumn<int>("status");
+        const QString base = "anycubic/anycubicCloud/v1/printer/public/20025/D/";
+        const int F = int(aceflash::PrinterStatus::Free), B = int(aceflash::PrinterStatus::Busy), N = int(aceflash::PrinterStatus::Unknown);
+        // status/report: sent only when the state changes
+        QTest::newRow("status free")      << base + "status/report" << QByteArray(R"({"type":"status","state":"free"})") << F;
+        QTest::newRow("status busy")      << base + "status/report" << QByteArray(R"({"type":"status","state":"busy"})") << B;
+        QTest::newRow("status, no state") << base + "status/report" << QByteArray(R"({"type":"status"})") << N;
+        // info/report: the reply to the info query, carries the current state
+        QTest::newRow("info free")        << base + "info/report"   << QByteArray(R"({"type":"info","action":"report","state":"done","data":{"state":"free"}})") << F;
+        QTest::newRow("info printing")    << base + "info/report"   << QByteArray(R"({"type":"info","action":"report","state":"done","data":{"state":"printing"}})") << B;
+        QTest::newRow("info, no state")   << base + "info/report"   << QByteArray(R"({"type":"info","action":"report","state":"done","data":{}})") << N;
+        // other topics say nothing about the printer state
+        QTest::newRow("lastWill offline") << base + "lastWill/report" << QByteArray(R"({"type":"lastWill","state":"offline"})") << N;
+        QTest::newRow("ace report")       << base + "multiColorBox/report" << QByteArray(R"({"type":"multiColorBox","state":"done","data":{"state":"free"}})") << N;
+    }
+
+    void printerStatusFrom()
+    {
+        QFETCH(QString, topic); QFETCH(QByteArray, payload); QFETCH(int, status);
+        const QJsonObject msg = QJsonDocument::fromJson(payload).object();
+        QCOMPARE(int(aceflash::printerStatusFrom(topic, msg)), status);
+    }
+
     void otaTopicAccepted()
     {
         const QString mine = "x/printer/public/1/D/ota/multiColorBox/0/report";

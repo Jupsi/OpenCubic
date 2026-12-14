@@ -51,6 +51,11 @@ QString aceModelName(int modelId);
 // Printer state from status/report. Unknown until the printer has sent one.
 enum class PrinterStatus { Unknown, Free, Busy };
 
+// Printer state carried by an MQTT message: status/report ("state"; sent only on
+// changes) or info/report ("data.state"; the reply to the info query). "free" = Free,
+// any other state = Busy. Unknown when the message carries none.
+PrinterStatus printerStatusFrom(const QString& topic, const QJsonObject& msg);
+
 // Every guard that must pass before an ACE OTA is started. Empty string = allowed.
 // Covers: ACE image type, known printer stack, ACE present, printer reported idle,
 // generation match.
@@ -122,7 +127,7 @@ private:
     void onMqttConnected();
     void onMqttMessage(const QString& topic, const QByteArray& payload);
     void onMqttError(const QString& msg);
-    void setPrinterStatus(const QString& state);   // from status/report or info/report
+    void setPrinterStatus(PrinterStatus status);
     void finishTest(bool ok, const QString& error);
     void finishFlash(bool ok, const QString& error);
 

@@ -202,15 +202,16 @@ void FlashWidget::onMqttMessage(const QString& topic, const QByteArray& payload)
         return;
     }
 
-    // Printer status (busy/free)
-    if (topic.endsWith(QStringLiteral("status/report")) && typ == QStringLiteral("status")) {
+    // Printer state (free/busy): status/report on changes, info/report on query
+    const aceflash::PrinterStatus status = aceflash::printerStatusFrom(topic, obj);
+    if (status != aceflash::PrinterStatus::Unknown) {
         bool wasFree = m_printerFree;
-        m_printerFree = (st == QStringLiteral("free"));
+        m_printerFree = (status == aceflash::PrinterStatus::Free);
         if (wasFree != m_printerFree)
-            log(QStringLiteral("[Status] %1").arg(m_printerFree ? "free" : st));
+            log(QStringLiteral("[Status] %1").arg(m_printerFree ? "free" : "busy"));
         updateFlashButton();
-        return;
     }
+    if (topic.endsWith(QStringLiteral("status/report"))) return;
 
     // ── Test phase responses ──────────────────────────────────────────────────
     if (m_state == State::Testing) {
@@ -223,12 +224,7 @@ void FlashWidget::onMqttMessage(const QString& topic, const QByteArray& payload)
             auto    temp  = dat[QStringLiteral("temp")].toObject();
             if (!name.isEmpty())  log(QStringLiteral("  Printer      : %1").arg(name));
             if (!ver.isEmpty())   log(QStringLiteral("  FW Version   : %1").arg(ver));
-            if (!state.isEmpty()) {
-                log(QStringLiteral("  Status       : %1").arg(state));
-                // status/report only comes on changes; this is the current state.
-                m_printerFree = (state == QStringLiteral("free"));
-                updateFlashButton();
-            }
+            if (!state.isEmpty()) log(QStringLiteral("  Status       : %1").arg(state));
             int hotbed  = temp[QStringLiteral("curr_hotbed_temp")].toInt();
             int nozzle  = temp[QStringLiteral("curr_nozzle_temp")].toInt();
             log(QStringLiteral("  Temp         : Bed %1 C / Nozzle %2 C").arg(hotbed).arg(nozzle));
