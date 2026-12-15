@@ -21,6 +21,9 @@ public:
     // Called after HTTP discovery — starts MQTT test and keeps the connection alive
     void startTest(const PrinterCredentials& creds);
 
+    // Select the firmware image (Browse... uses this too)
+    void loadFirmware(const QString& path);
+
 signals:
     void statusUpdate(const QString& msg);   // → DiscoveryWidget::setStatus
 
@@ -45,6 +48,7 @@ private:
     QString mismatchReason() const;   // empty = image/printer/ACE combination is allowed
     void updateAceIdSpinner();
     void flashDone(bool success);
+    void onImageRequested(const QString& peer);
 
 public slots:
     void appendHttpLog(const QString& entry);
@@ -62,12 +66,13 @@ private:
     PrinterCredentials m_creds;
     FirmwareFile       m_fw;
     HttpServer         m_http;
+    quint16            m_httpPort = 0;   // ACEFLASH_HTTP_PORT, 0 = random
     MqttClient         m_mqtt;
 
     // Test state
     State   m_state       = State::Idle;
     bool    m_gotAceInfo  = false;
-    bool    m_printerFree = true;
+    bool    m_printerFree = false;
     int     m_aceCount    = 0;
     QHash<int, int> m_aceModelIds;   // ACE id -> model_id (40001/40002), if reported by the printer
     QTimer  m_testTimer;

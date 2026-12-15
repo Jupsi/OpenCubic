@@ -1,6 +1,7 @@
 #include "flash_widget.h"
 #include "ui_flash_widget.h"
 #include "../core/firmware_packager.h"
+#include "../core/flash_session.h"
 #include <QFileDialog>
 #include <QFile>
 #include <QMessageBox>
@@ -92,26 +93,9 @@ void FlashWidget::updateAceIdSpinner()
 
 QString FlashWidget::mismatchReason() const
 {
-    const bool isAce = (m_fw.target == FlashTarget::AceGen1 || m_fw.target == FlashTarget::AceGen2);
-    if (!isAce) return {};
-
-    // AVATA stack only drives ACE 2 Pro (Gen 2).
-    // KlipperGo stack drives both generations (newer printer FW, e.g. Kobra S1 Max with ACE 2 Pro);
-    // the OTA container is identical for ACE_V... and ACE2_V... images.
-    if (m_creds.stack() == PrinterStack::Avata && m_fw.target == FlashTarget::AceGen1)
-        return QStringLiteral("AVATA stack (ACE 2 Pro) needs an ACE2_V... image.");
-
-    // If the printer reports the hub model, the image must match the selected ACE.
-    const int aceId = ui->spinAceId->value();
-    const int hubModel = m_aceModelIds.value(aceId, 0);
-    const int fwModel  = (m_fw.target == FlashTarget::AceGen2) ? 40002 : 40001;
-    if ((hubModel == 40001 || hubModel == 40002) && hubModel != fwModel)
-        return QStringLiteral("ACE%1 is an %2, but the image is for an %3.")
-            .arg(aceId)
-            .arg(hubModel == 40002 ? QStringLiteral("ACE 2 Pro (Gen 2)") : QStringLiteral("ACE 1 Pro (Gen 1)"))
-            .arg(fwModel  == 40002 ? QStringLiteral("ACE 2 Pro (ACE2_V...)") : QStringLiteral("ACE 1 Pro (ACE_V...)"));
-
-    return {};
+    // Shared soft-brick guard (core/flash_session.cpp) — same rules as the CLI.
+    return aceflash::firmwareMismatch(m_creds.stack(), m_fw.target,
+                                      ui->spinAceId->value(), m_aceModelIds);
 }
 
 void FlashWidget::updateFlashButton()
@@ -130,7 +114,7 @@ void FlashWidget::resetToIdle(const QString& reason)
     m_http.stop();
     setState(State::Idle);
     m_gotAceInfo      = false;
-    m_printerFree     = true;
+    m_printerFree     = false;   // until status/report or info/report says "free"
     log(QStringLiteral("RESET: ") + reason);
     emit statusUpdate(QStringLiteral("Disconnected - Test Connection required"));
 }
@@ -145,7 +129,7 @@ void FlashWidget::startTest(const PrinterCredentials& creds)
     m_mqtt.disconnectFromBroker();
     m_testTimer.stop();
     m_gotAceInfo      = false;
-    m_printerFree     = true;
+    m_printerFree     = false;   // until status/report or info/report says "free"
     m_aceCount        = 0;
     m_aceModelIds.clear();
     updateAceIdSpinner();
@@ -218,15 +202,16 @@ void FlashWidget::onMqttMessage(const QString& topic, const QByteArray& payload)
         return;
     }
 
-    // Printer status (busy/free)
-    if (topic.endsWith(QStringLiteral("status/report")) && typ == QStringLiteral("status")) {
+    // Printer state (free/busy): status/report on changes, info/report on query
+    const aceflash::PrinterStatus status = aceflash::printerStatusFrom(topic, obj);
+    if (status != aceflash::PrinterStatus::Unknown) {
         bool wasFree = m_printerFree;
-        m_printerFree = (st == QStringLiteral("free"));
+        m_printerFree = (status == aceflash::PrinterStatus::Free);
         if (wasFree != m_printerFree)
-            log(QStringLiteral("[Status] %1").arg(m_printerFree ? "free" : st));
+            log(QStringLiteral("[Status] %1").arg(m_printerFree ? "free" : "busy"));
         updateFlashButton();
-        return;
     }
+    if (topic.endsWith(QStringLiteral("status/report"))) return;
 
     // ── Test phase responses ──────────────────────────────────────────────────
     if (m_state == State::Testing) {
@@ -266,15 +251,14 @@ void FlashWidget::onMqttMessage(const QString& topic, const QByteArray& payload)
                 const int aceId   = aceBox[QStringLiteral("id")].toInt();
                 const int modelId = aceBox[QStringLiteral("model_id")].toInt(0);   // newer printer FW only
                 if (modelId > 0) m_aceModelIds.insert(aceId, modelId);
-                const QString modelStr =
-                    modelId == 40002 ? QStringLiteral("  model=ACE 2 Pro") :
-                    modelId == 40001 ? QStringLiteral("  model=ACE 1 Pro") :
-                    modelId > 0      ? QStringLiteral("  model=%1").arg(modelId) : QString();
-                log(QStringLiteral("    ACE%1  status=%2  temp=%3 C%4")
+                // Same wording as the CLI: "ACE0  ACE 1 Pro (Gen 1)  status=1  temp=33 C"
+                const QString modelStr = modelId > 0
+                    ? QStringLiteral("  ") + aceflash::aceModelName(modelId) : QString();
+                log(QStringLiteral("    ACE%1%2  status=%3  temp=%4 C")
                     .arg(aceId)
+                    .arg(modelStr)
                     .arg(aceBox[QStringLiteral("status")].toInt())
-                    .arg(aceBox[QStringLiteral("temp")].toInt())
-                    .arg(modelStr));
+                    .arg(aceBox[QStringLiteral("temp")].toInt()));
 
                 QJsonArray aceSlots = aceBox[QStringLiteral("slots")].toArray();
                 for (int si = 0; si < aceSlots.size(); ++si) {
@@ -283,7 +267,7 @@ void FlashWidget::onMqttMessage(const QString& topic, const QByteArray& payload)
                     int     slStatus = sl[QStringLiteral("status")].toInt();
                     if (!slType.isEmpty() && slStatus != 4) {
                         QString slSku = sl[QStringLiteral("sku")].toString();
-                        log(QStringLiteral("      Slot%1  %2  %3  %4%%")
+                        log(QStringLiteral("      Slot%1  %2  %3  %4%")   // QString::arg() keeps "%%" literally
                             .arg(sl[QStringLiteral("index")].toInt())
                             .arg(slType)
                             .arg(slSku.isEmpty() ? QStringLiteral("-") : slSku)
@@ -297,18 +281,18 @@ void FlashWidget::onMqttMessage(const QString& topic, const QByteArray& payload)
 
     // ── Flash phase responses ─────────────────────────────────────────────────
     if (m_state == State::Flashing) {
+        const aceflash::OtaProgress p = aceflash::parseOtaReport(obj);
         log(QStringLiteral("[OTA] %1").arg(st));
-        if      (st == QStringLiteral("start"))            ui->progressBar->setValue(10);
-        else if (st == QStringLiteral("downloading"))      ui->progressBar->setValue(
-            10 + dat[QStringLiteral("progress")].toInt(0) * 0.6);
-        else if (st == QStringLiteral("download-success")) ui->progressBar->setValue(70);
-        else if (st == QStringLiteral("updating")) {
-            int p = dat[QStringLiteral("current_progress")].toInt(0);
-            ui->progressBar->setValue(70 + p * 0.29);
-        }
-        else if (st == QStringLiteral("update-success")) flashDone(true);
-        else if (st.contains(QStringLiteral("fail")) || st.contains(QStringLiteral("error")))
+        if (p.percent >= 0 && p.result != 1) ui->progressBar->setValue(p.percent);
+        if (p.result == 1)       flashDone(true);
+        else if (p.result == -1) {
+            // Printer never fetched the image -> almost always a firewall on this PC
+            const QString hint = aceflash::downloadBlockedHint(
+                p.state, m_http.requestCount(), m_creds.ip, m_httpPort,
+                QStringLiteral("Restart the tool with ACEFLASH_HTTP_PORT=%1"));
             flashDone(false);
+            if (!hint.isEmpty()) log(hint);
+        }
     }
 }
 
@@ -349,7 +333,11 @@ void FlashWidget::onBrowseClicked()
         this, QStringLiteral("Select Firmware"), {},
         QStringLiteral("Firmware (ACE_V*.bin ACE2_V*.bin *.swu);;All Files (*)"));
     if (path.isEmpty()) return;
+    loadFirmware(path);
+}
 
+void FlashWidget::loadFirmware(const QString& path)
+{
     m_fw = FirmwareFile::load(path);
     ui->labelFile->setText(m_fw.name);
     updateAceIdSpinner();
@@ -412,7 +400,13 @@ void FlashWidget::onFlashClicked()
     m_http.stop();
     connect(&m_http, &HttpServer::httpLog, this, &FlashWidget::appendHttpLog,
             Qt::UniqueConnection);
-    if (!m_http.start(container, serveName, m_creds.ip)) {
+    connect(&m_http, &HttpServer::requestReceived, this, &FlashWidget::onImageRequested,
+            Qt::UniqueConnection);
+    // Optional fixed port / address for firewalls and containers (same as the CLI's
+    // --http-port / --local-ip): ACEFLASH_HTTP_PORT, ACEFLASH_LOCAL_IP
+    m_httpPort = quint16(qEnvironmentVariableIntValue("ACEFLASH_HTTP_PORT"));
+    const QString localIp = qEnvironmentVariable("ACEFLASH_LOCAL_IP");
+    if (!m_http.start(container, serveName, m_creds.ip, m_httpPort, localIp)) {
         QMessageBox::critical(this, QStringLiteral("Error"), QStringLiteral("Failed to start HTTP server."));
         return;
     }
@@ -440,6 +434,11 @@ void FlashWidget::onFlashClicked()
         m_mqtt.publish(m_otaTopic, m_otaPayload);
         ui->progressBar->setValue(5);
     });
+}
+
+void FlashWidget::onImageRequested(const QString& peer)
+{
+    log(QStringLiteral("  Printer %1 is downloading the image").arg(peer));
 }
 
 void FlashWidget::flashDone(bool success)
