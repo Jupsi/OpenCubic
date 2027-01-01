@@ -4,7 +4,11 @@ Custom firmware (CFW) for the Anycubic **ACE 1 Pro** (Gen 1) and **ACE 2 Pro** (
 management systems (GD32F303, FreeRTOS).
 
 > **Download the latest firmware:** See [Releases](https://github.com/Jupsi/OpenCubic/releases)  
-> Latest: **ACE 2 Pro CFW v1.0.7** · **ACE 1 Pro CFW v1.1.2** · **ACE Flash Tool v1.0.3**
+> Stable releases include **ACE 2 Pro CFW v1.0.7**, **ACE 1 Pro CFW v1.1.2** and **ACE Flash Tool v1.0.3**.
+>
+> **NFC beta** · ACE 2 Pro **v1.0.8** and ACE 1 Pro **v1.1.3** add per-slot chip UIDs and improve
+> tag selection when two spools share a reader. See the [changelog](CHANGELOG.md) and
+> [driver guide and beta test plan](docs/NFC-UID.md). ACE 1 Pro needs hardware testers.
 
 ---
 
@@ -43,6 +47,10 @@ The original Anycubic ACE firmware binaries are stored in [`originalFirmware/`](
 
 - **Multi-vendor NFC** — reads filament spools from multiple brands automatically (same on both generations)
 - **Improved NFC reliability** — maximum RX gain + TX power, chip-type-aware reads
+
+**For driver developers** — The beta exposes a separate [NFC chip UID](docs/NFC-UID.md)
+so two spools with the same SKU can be tracked independently. Existing printer interfaces
+may omit this field.
 
 | ACE with Bambu & Anycubic spools | Slicer showing recognized spools |
 |:---:|:---:|

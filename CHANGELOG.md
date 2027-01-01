@@ -57,6 +57,26 @@ filament systems (ACE 1 Pro and ACE 2 Pro).
 
 ## CFW — ACE 2 Pro
 
+### v1.0.8 beta — 2027-01-01
+
+> `ACE2_V1.0.8_20270101.bin` · 95,140 bytes · The printer still reports `V1.0.0`.
+
+#### Added
+- [Per-slot NFC chip UID](docs/NFC-UID.md) for [#11](https://github.com/Jupsi/OpenCubic/issues/11).
+  Drivers can read `FilamentInfoResponse.uid` (Protobuf field 13) from `GET_FILAMENT_INFO`
+  and `FILAMENT_IDENTIFY`. The UID can be available even when material identification fails.
+
+#### Changed
+- When two tags respond, the reader can silence a known neighbor and retry. After a reader
+  reset, the firmware selects the original Bambu tag by UID.
+- Correct the OpenSpool `OS-<UID>` fallback to use the chip UID without cascade or check bytes.
+  An explicit valid `spool_id` still takes priority.
+- Increase the transmit buffer to 256 bytes per frame and check the payload length.
+
+#### Beta testing
+- On a Kobra X, the ACE 2 Pro recognized Bambu next to Anycubic twice and Anycubic next
+  to Bambu once. Please test same-brand pairs and [report results](docs/NFC-UID.md#beta-testing).
+
 ### v1.0.7 — 2026-11-03
 
 > Based on official stock firmware **V1.1.31**. Reports version `V1.0.0` to the printer.
@@ -127,6 +147,26 @@ filament systems (ACE 1 Pro and ACE 2 Pro).
 ---
 
 ## CFW — ACE 1 Pro
+
+### v1.1.3 beta — 2027-01-01
+
+> `ACE_V1.1.3_20270101.bin` · 110,432 bytes · Based on Anycubic firmware v1.3.863.
+
+#### Added
+- [Per-slot NFC chip UID](docs/NFC-UID.md) for [#11](https://github.com/Jupsi/OpenCubic/issues/11).
+  The JSON response to `get_filament_info` now includes `result.uid`. A readable tag may
+  supply a UID even when its material is unknown.
+
+#### Changed
+- When two tags respond, the reader can silence a known neighbor and retry. NTAG retries
+  select the original tag by UID.
+- Correct the OpenSpool `OS-<UID>` fallback to use the chip UID without cascade or check bytes.
+  An explicit valid `spool_id` still takes priority.
+- Reduce flash usage by simplifying the motor acceleration calculation.
+
+#### Beta testing
+- Build and host tests passed. [ACE 1 Pro hardware testing](docs/NFC-UID.md#beta-testing)
+  is still needed, especially with two tags near the same reader.
 
 ### v1.1.2 — 2026-11-03
 

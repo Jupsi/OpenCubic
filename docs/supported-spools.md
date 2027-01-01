@@ -3,6 +3,12 @@
 Same vendor coverage on **both ACE 1 Pro and ACE 2 Pro** — the multi-vendor NFC framework is shared.
 "Anycubic Gen 1 / Gen 2" below refers to the Anycubic **tag** variants, not the ACE hardware generation.
 
+**Beta UID support** — The table covers material decoding. ACE 1 Pro v1.1.3 beta and
+ACE 2 Pro v1.0.8 beta also expose the [physical chip UID](NFC-UID.md). A readable UID
+alone does not confirm support for a tag's material format. The OpenSpool `OS-<UID>`
+fallback now uses the corrected UID. If your inventory used the old fallback SKU,
+check the mapping before creating new spool records.
+
 | Brand | Chip | Format | SKU | Color | Temp | Status |
 |---|---|---|---|---|---|---|
 | Anycubic Gen 1 | NTAG215 | Proprietary | ✅ | ✅ | ✅ | ✅ Confirmed (ACE 1 Pro + ACE 2 Pro) |

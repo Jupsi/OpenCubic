@@ -15,6 +15,18 @@ printer and the firmware generation.
   [Releases](https://github.com/Jupsi/OpenCubic/releases), or
   [build from source](../README.md#build-the-flash-tool) (Qt 5.15+, CMake 3.20+, MSVC)
 
+## Choosing an NFC beta image
+
+| ACE | Beta file | Size |
+|---|---|---:|
+| ACE 1 Pro | `ACE_V1.1.3_20270101.bin` | 110,432 bytes |
+| ACE 2 Pro | `ACE2_V1.0.8_20270101.bin` | 95,140 bytes |
+
+Keep the original filename so the tool can identify the ACE generation. The ACE 1 Pro
+beta uses the CFW version in its filename. Its stock base is still v1.3.863. The ACE 2
+Pro reports `V1.0.0` after flashing. See the [beta test plan](NFC-UID.md#beta-testing)
+for how to check the new behavior.
+
 ## Steps
 
 1. Download the firmware `.bin` for **your ACE generation** from [Releases](https://github.com/Jupsi/OpenCubic/releases):

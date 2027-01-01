@@ -9,6 +9,9 @@ aceflash test  --ip 192.168.1.50
 aceflash flash --ip 192.168.1.50 --file ACE_V1.3.863_20261103.bin
 ```
 
+For the NFC beta, replace the example filename with the [image for your ACE generation](how-to-flash.md#choosing-an-nfc-beta-image).
+The CLI syntax is unchanged. See the [UID driver guide](NFC-UID.md) for protocol details.
+
 ## Tested hardware
 
 | Printer | Printer FW | ACE | Result |

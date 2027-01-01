@@ -21,11 +21,27 @@ A: Update to the latest Flash Tool first. v1.0.2 fixed this for printer firmware
 v1.0.3 for the Kobra S1 Max / Kobra S1 V2 / Kobra 3 Max V2 (printer not recognized). If it still
 fails, open an issue with the complete Flash Tool log.
 
+**Q: Can AFC or another driver distinguish two spools with the same SKU?**
+
+Yes, if the driver can read the beta firmware's [per-slot UID](NFC-UID.md) directly or
+through a bridge that forwards it. A printer UI may still show identical material details.
+If a tag is transferred to a new spool, its UID moves with the tag.
+
+**Q: Why do I have a UID but no material or color?**
+
+The ACE can read a chip identifier even when it cannot decode the material data.
+A driver should keep the UID and mark the material as unknown. An empty or missing UID
+means there is no usable chip identifier for this reading.
+
 **Q: My Bambu spool is not recognized**  
 A: The firmware uses maximum TX power and RX gain for better read range. If the spool is still not
 recognized, the NFC chip may sit too far toward the center of the spool hub, away from the reader.
 Try rotating the spool slightly before inserting, or re-seat it so the hub tag is closer to the
 reader side of the slot.
+
+Adjacent slots 1–2 and 3–4 share readers. If recognition fails only with a neighboring
+spool installed, try the [NFC beta test](NFC-UID.md#beta-testing). The beta can exclude a
+previously identified neighbor. Two unknown tags in range can still prevent identification.
 
 **Q: The slicer shows the wrong color for my spool**  
 A: On ACE 1 Pro, update to firmware v1.3.863 or later (color byte order was fixed there). On ACE 2
